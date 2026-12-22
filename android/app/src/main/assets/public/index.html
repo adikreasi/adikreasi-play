@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B0613" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>ADIKREASI PLAY</title>
+  <link rel="icon" type="image/png" href="./assets/logo-adikreasi-play.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script type="module" crossorigin src="./assets/index-hX6fxi4y.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DRqKMH62.css">
+</head>
+<body>
+  <div class="ambient ambient-top-left" aria-hidden="true"></div>
+  <div class="ambient ambient-top-right" aria-hidden="true"></div>
+  <div class="ambient ambient-bottom" aria-hidden="true"></div>
+
+  <div class="app-shell" id="appShell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand-lockup" id="brandHomeBtn" role="button" tabindex="0" aria-label="ADIKREASI PLAY Home">
+        <img
+          src="./assets/logo-adikreasi-play.png"
+          alt="ADIKREASI PLAY"
+          class="brand-logo"
+        />
+      </div>
+
+      <div class="header-actions">
+        <button class="icon-btn notif-btn" id="notifBtn" aria-label="Notifikasi">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+          <span class="notif-dot" id="notifDot"></span>
+        </button>
+
+        <button class="avatar-btn" id="headerProfileBtn" aria-label="Profil">
+          <span class="avatar-inner">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="12" cy="8.5" r="4"/>
+              <path d="M4.5 20.2c.8-3.8 3.7-6 7.5-6s6.7 2.2 7.5 6a1 1 0 0 1-1 1.2h-13a1 1 0 0 1-1-1.2z"/>
+            </svg>
+          </span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scroll Area -->
+    <main class="main-scroll" id="mainScroll">
+      <!-- HOME VIEW -->
+      <section class="view view-home active" id="viewHome" aria-label="Beranda">
+        <!-- Search Bar -->
+        <div class="search-bar" id="homeSearchBar">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="20" y1="20" x2="16.2" y2="16.2"/>
+          </svg>
+          <input
+            type="search"
+            id="homeSearchInput"
+            placeholder="Search songs, artists, albums..."
+            autocomplete="off"
+            enterkeyhint="search"
+          />
+          <button class="filter-btn" id="filterBtn" aria-label="Filter pencarian">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="7" x2="20" y2="7"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="17" x2="20" y2="17"/>
+              <circle cx="9" cy="7" r="2" fill="#0B0613"/>
+              <circle cx="16" cy="12" r="2" fill="#0B0613"/>
+              <circle cx="10" cy="17" r="2" fill="#0B0613"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Category Chips -->
+        <div class="category-strip" id="categoryStrip" role="tablist" aria-label="Kategori">
+          <button class="chip active" data-category="all" role="tab" aria-selected="true">
+            <span>All</span>
+            <svg class="chip-note" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M9 18V6l11-2v12"/>
+              <path d="M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zm11-2a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/>
+            </svg>
+          </button>
+          <button class="chip" data-category="songs" role="tab" aria-selected="false">Songs</button>
+          <button class="chip" data-category="playlists" role="tab" aria-selected="false">Playlists</button>
+          <button class="chip" data-category="artists" role="tab" aria-selected="false">Artists</button>
+          <button class="chip" data-category="albums" role="tab" aria-selected="false">Albums</button>
+          <button class="chip" data-category="podcasts" role="tab" aria-selected="false">Podcasts</button>
+        </div>
+
+        <!-- Live Search Results (Home Inline) -->
+        <div class="inline-search-section hidden" id="homeSearchResultsWrap">
+          <div class="section-head">
+            <h2 id="homeSearchHeading">Hasil Pencarian</h2>
+            <button class="see-all-btn" id="clearHomeSearchBtn">Tutup</button>
+          </div>
+          <div id="homeSearchStatus" class="status-note hidden"></div>
+          <div class="song-list" id="homeSearchResults"></div>
+        </div>
+
+        <!-- Top Picks -->
+        <div class="section-block" id="topPicksSection">
+          <div class="section-head">
+            <h2>Top Picks</h2>
+            <button class="see-all-btn" id="seeAllPicksBtn">See All</button>
+          </div>
+
+          <div class="picks-carousel" id="picksCarousel"></div>
+        </div>
+
+        <!-- Category Showcase (when Playlists/Artists/Albums/Podcasts selected) -->
+        <div class="section-block hidden" id="categoryContentSection">
+          <div class="section-head">
+            <h2 id="categoryContentTitle">Playlists</h2>
+            <button class="see-all-btn" id="resetCategoryBtn">All</button>
+          </div>
+          <div id="categoryStatus" class="status-note hidden"></div>
+          <div class="category-grid" id="categoryContentGrid"></div>
+        </div>
+
+        <!-- Popular Songs -->
+        <div class="section-block" id="popularSongsSection">
+          <div class="section-head">
+            <h2 id="popularHeading">Popular Songs</h2>
+            <button class="see-all-btn" id="seeAllSongsBtn">See All</button>
+          </div>
+
+          <div class="song-list" id="popularSongList"></div>
+        </div>
+      </section>
+
+      <!-- SEARCH VIEW -->
+      <section class="view view-search" id="viewSearch" aria-label="Pencarian">
+        <div class="view-title-row">
+          <h1 class="view-title">Search</h1>
+          <span class="api-badge">iTunes API</span>
+        </div>
+
+        <div class="search-bar">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="20" y1="20" x2="16.2" y2="16.2"/>
+          </svg>
+          <input
+            type="search"
+            id="searchViewInput"
+            placeholder="Cari lagu, artis, album, podcast..."
+            autocomplete="off"
+            enterkeyhint="search"
+          />
+          <button class="filter-btn" id="searchViewGoBtn" aria-label="Cari sekarang">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="quick-tags" id="quickSearchTags">
+          <button class="tag-pill" data-q="Rizky Febian">Rizky Febian</button>
+          <button class="tag-pill" data-q="Tiara Andini">Tiara Andini</button>
+          <button class="tag-pill" data-q="Hindia">Hindia</button>
+          <button class="tag-pill" data-q="Pamungkas">Pamungkas</button>
+          <button class="tag-pill" data-q="Tulus">Tulus</button>
+          <button class="tag-pill" data-q="Mahalini">Mahalini</button>
+          <button class="tag-pill" data-q="Nadin Amizah">Nadin Amizah</button>
+          <button class="tag-pill" data-q="Lofi Chill">Lofi Chill</button>
+        </div>
+
+        <div id="searchViewStatus" class="status-note hidden"></div>
+        <div class="recent-wrap" id="recentSearchesWrap">
+          <div class="section-head">
+            <h2>Pencarian Terakhir</h2>
+            <button class="see-all-btn" id="clearRecentBtn">Hapus</button>
+          </div>
+          <div class="quick-tags" id="recentSearchesList"></div>
+        </div>
+
+        <div class="song-list" id="searchViewResults"></div>
+      </section>
+
+      <!-- LIBRARY VIEW -->
+      <section class="view view-library" id="viewLibrary" aria-label="Library">
+        <div class="view-title-row">
+          <h1 class="view-title">Library</h1>
+          <button class="pill-action-btn" id="createPlaylistBtn">+ Playlist</button>
+        </div>
+
+        <div class="library-tabs" role="tablist">
+          <button class="lib-tab active" data-lib="liked">Liked Songs</button>
+          <button class="lib-tab" data-lib="playlists">Playlists</button>
+          <button class="lib-tab" data-lib="recent">Recently Played</button>
+        </div>
+
+        <div id="libraryLikedPane">
+          <div class="song-list" id="likedSongList"></div>
+        </div>
+
+        <div id="libraryPlaylistsPane" class="hidden">
+          <div class="category-grid" id="userPlaylistGrid"></div>
+        </div>
+
+        <div id="libraryRecentPane" class="hidden">
+          <div class="song-list" id="recentSongList"></div>
+        </div>
+      </section>
+
+      <!-- PROFILE VIEW -->
+      <section class="view view-profile" id="viewProfile" aria-label="Profil">
+        <div class="profile-hero">
+          <div class="profile-avatar-lg">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="12" cy="8.5" r="4"/>
+              <path d="M4.5 20.2c.8-3.8 3.7-6 7.5-6s6.7 2.2 7.5 6a1 1 0 0 1-1 1.2h-13a1 1 0 0 1-1-1.2z"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="profile-name">ADIKREASI Founder</h1>
+            <p class="profile-sub">ADIKREASI PLAY · Premium Dark Edition</p>
+          </div>
+        </div>
+
+        <div class="stats-row">
+          <div class="stat-card">
+            <span class="stat-num" id="statLiked">0</span>
+            <span class="stat-lbl">Liked</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-num" id="statPlaylists">3</span>
+            <span class="stat-lbl">Playlists</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-num" id="statPlayed">0</span>
+            <span class="stat-lbl">Played</span>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h3>YouTube Full Player Settings</h3>
+          <p class="settings-desc">
+            Lagu pilihan sudah terhubung langsung ke YouTube Embed. Untuk lagu hasil pencarian iTunes yang baru, Anda bisa memutar preview instan, menempel tautan YouTube, atau mengisi YouTube Data API v3 key (opsional) agar pencarian video penuh berjalan otomatis.
+          </p>
+          <label class="field-label" for="ytApiKeyInput">YouTube Data API v3 Key (Opsional)</label>
+          <div class="settings-input-row">
+            <input type="password" id="ytApiKeyInput" placeholder="AIzaSy..." autocomplete="off" />
+            <button class="pill-action-btn" id="saveYtKeyBtn">Simpan</button>
+          </div>
+          <p class="settings-hint" id="ytKeyStatus">Belum diisi — mode manual link / pencarian YouTube + audio preview aktif.</p>
+        </div>
+
+        <div class="settings-card">
+          <h3>Data &amp; Aplikasi</h3>
+          <div class="settings-row">
+            <span>Preferensi Putar Otomatis</span>
+            <select id="playbackPrefSelect" class="mini-select">
+              <option value="youtube">YouTube Full (bila tersedia)</option>
+              <option value="preview">Audio Preview Cepat</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <span>Versi Aplikasi</span>
+            <span class="muted">v1.0.0 · Capacitor Ready</span>
+          </div>
+          <button class="danger-outline-btn" id="clearLocalDataBtn">Reset Data Lokal (Liked &amp; Riwayat)</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Bottom Mini Player -->
+    <div class="mini-player" id="miniPlayer" aria-label="Pemutar musik mini">
+      <div class="mini-progress-track">
+        <div class="mini-progress-fill" id="miniProgressFill"></div>
+      </div>
+
+      <button class="mini-track-info" id="openNowPlayingBtn" aria-label="Buka pemutar penuh">
+        <img id="miniArtwork" src="./assets/song-midnight.jpg" alt="Cover lagu" class="mini-art" />
+        <div class="mini-meta">
+          <div class="mini-title" id="miniTitle">Midnight City</div>
+          <div class="mini-artist" id="miniArtist">M83</div>
+        </div>
+      </button>
+
+      <div class="mini-controls">
+        <button class="mp-btn mp-like" id="miniLikeBtn" aria-label="Suka lagu ini">
+          <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6">
+            <path d="M12 20.6s-7.4-4.6-9.4-9C1 8 3.2 4.5 7 4.5c2.1 0 3.9 1.1 5 2.9 1.1-1.8 2.9-2.9 5-2.9 3.8 0 6 3.5 4.4 7.1-2 4.4-9.4 9-9.4 9z"/>
+          </svg>
+        </button>
+
+        <button class="mp-btn mp-shuffle" id="miniShuffleBtn" aria-label="Acak">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 3 21 3 21 8"/>
+            <line x1="4" y1="20" x2="21" y2="3"/>
+            <polyline points="21 16 21 21 16 21"/>
+            <line x1="15" y1="15" x2="21" y2="21"/>
+            <line x1="4" y1="4" x2="9" y2="9"/>
+          </svg>
+        </button>
+
+        <button class="mp-btn" id="miniPrevBtn" aria-label="Lagu sebelumnya">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <rect x="4" y="5" width="2.6" height="14" rx="1"/>
+            <path d="M19 5.5v13a.8.8 0 0 1-1.26.66l-9.2-6.5a.8.8 0 0 1 0-1.32l9.2-6.5A.8.8 0 0 1 19 5.5z"/>
+          </svg>
+        </button>
+
+        <button class="mp-play-btn" id="miniPlayBtn" aria-label="Putar atau jeda">
+          <svg id="miniPlayIcon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5.2v13.6a.9.9 0 0 0 1.38.76l10.6-6.8a.9.9 0 0 0 0-1.52L9.38 4.44A.9.9 0 0 0 8 5.2z"/>
+          </svg>
+        </button>
+
+        <button class="mp-btn" id="miniNextBtn" aria-label="Lagu berikutnya">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <rect x="17.4" y="5" width="2.6" height="14" rx="1"/>
+            <path d="M5 5.5v13a.8.8 0 0 0 1.26.66l9.2-6.5a.8.8 0 0 0 0-1.32l-9.2-6.5A.8.8 0 0 0 5 5.5z"/>
+          </svg>
+        </button>
+
+        <button class="mp-btn mp-repeat" id="miniRepeatBtn" aria-label="Ulangi">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="17 1 21 5 17 9"/>
+            <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+            <polyline points="7 23 3 19 7 15"/>
+            <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+          </svg>
+          <span class="repeat-one-badge hidden" id="miniRepeatOne">1</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Navigasi utama">
+      <button class="nav-item active" data-tab="home">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 3.2 3.4 10a1 1 0 0 0-.4.8V20a1 1 0 0 0 1 1h5.6v-6.2h4.8V21H20a1 1 0 0 0 1-1v-9.2a1 1 0 0 0-.4-.8L12 3.2z"/>
+        </svg>
+        <span>Home</span>
+      </button>
+
+      <button class="nav-item" data-tab="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"/>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"/>
+        </svg>
+        <span>Search</span>
+      </button>
+
+      <button class="nav-item" data-tab="library">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M10.5 14.8a1.7 1.7 0 1 0 0-3.4 1.7 1.7 0 0 0 0 3.4z"/>
+          <path d="M12.2 13.1V8.4l3.3-.7"/>
+        </svg>
+        <span>Library</span>
+      </button>
+
+      <button class="nav-item" data-tab="profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="8" r="3.8"/>
+          <path d="M5 20c.8-3.6 3.5-5.6 7-5.6s6.2 2 7 5.6"/>
+        </svg>
+        <span>Profile</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Full-Screen Now Playing / YouTube Embed Sheet -->
+  <div class="now-playing-modal hidden" id="nowPlayingModal" role="dialog" aria-modal="true" aria-label="Pemutar Lagu Penuh">
+    <div class="np-backdrop" id="npBackdrop"></div>
+    <div class="np-sheet">
+      <div class="np-top-bar">
+        <button class="icon-btn" id="closeNowPlayingBtn" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
+
+        <div class="mode-switch" role="tablist">
+          <button class="mode-pill active" id="modeYoutubeBtn" data-mode="youtube">YouTube Full</button>
+          <button class="mode-pill" id="modeAudioBtn" data-mode="audio">Artwork</button>
+        </div>
+
+        <button class="icon-btn" id="npMenuBtn" aria-label="Opsi lagu">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="5" cy="12" r="2"/>
+            <circle cx="12" cy="12" r="2"/>
+            <circle cx="19" cy="12" r="2"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Visual Stage: YouTube Embed OR Big Artwork -->
+      <div class="np-stage">
+        <div class="yt-wrap" id="ytWrap">
+          <div id="ytPlayerMount"></div>
+          <div class="yt-placeholder hidden" id="ytPlaceholder">
+            <div class="yt-ph-icon">▶</div>
+            <p class="yt-ph-title" id="ytPhTitle">Video YouTube belum tertaut untuk lagu ini</p>
+            <p class="yt-ph-sub">Putar audio preview di mode Artwork, cari otomatis lewat API key, atau tempel tautan YouTube di bawah.</p>
+            <div class="yt-ph-actions">
+              <button class="pill-action-btn" id="openYoutubeSearchBtn">Cari di YouTube</button>
+              <button class="ghost-btn" id="switchToPreviewBtn">Putar Preview</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="artwork-wrap hidden" id="artworkWrap">
+          <img id="npArtwork" src="./assets/song-midnight.jpg" alt="Cover" class="np-artwork" />
+          <span class="source-badge" id="npSourceBadge">YouTube Full</span>
+        </div>
+      </div>
+
+      <!-- Optional Attach YouTube URL/ID Row -->
+      <div class="yt-link-bar" id="ytLinkBar">
+        <input
+          type="text"
+          id="ytLinkInput"
+          placeholder="Tempel link / ID YouTube untuk lagu full..."
+          autocomplete="off"
+        />
+        <button class="mini-attach-btn" id="attachYtBtn">Putar</button>
+      </div>
+
+      <!-- Track Meta -->
+      <div class="np-meta-row">
+        <div class="np-meta-text">
+          <h2 id="npTitle">Midnight City</h2>
+          <p id="npArtist">M83</p>
+        </div>
+        <button class="mp-btn mp-like np-like-btn" id="npLikeBtn" aria-label="Suka">
+          <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6">
+            <path d="M12 20.6s-7.4-4.6-9.4-9C1 8 3.2 4.5 7 4.5c2.1 0 3.9 1.1 5 2.9 1.1-1.8 2.9-2.9 5-2.9 3.8 0 6 3.5 4.4 7.1-2 4.4-9.4 9-9.4 9z"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Progress -->
+      <div class="np-progress-block">
+        <input type="range" id="npSeekBar" min="0" max="100" value="0" step="0.1" aria-label="Posisi lagu" />
+        <div class="np-times">
+          <span id="npCurrentTime">0:00</span>
+          <span id="npDuration">0:00</span>
+        </div>
+      </div>
+
+      <!-- Big Transport Controls -->
+      <div class="np-controls">
+        <button class="mp-btn mp-shuffle" id="npShuffleBtn" aria-label="Acak">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 3 21 3 21 8"/>
+            <line x1="4" y1="20" x2="21" y2="3"/>
+            <polyline points="21 16 21 21 16 21"/>
+            <line x1="15" y1="15" x2="21" y2="21"/>
+            <line x1="4" y1="4" x2="9" y2="9"/>
+          </svg>
+        </button>
+
+        <button class="mp-btn np-step" id="npPrevBtn" aria-label="Sebelumnya">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <rect x="4" y="5" width="2.8" height="14" rx="1"/>
+            <path d="M19 5.5v13a.8.8 0 0 1-1.26.66l-9.2-6.5a.8.8 0 0 1 0-1.32l9.2-6.5A.8.8 0 0 1 19 5.5z"/>
+          </svg>
+        </button>
+
+        <button class="np-play-btn" id="npPlayBtn" aria-label="Putar atau jeda">
+          <svg id="npPlayIcon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5.2v13.6a.9.9 0 0 0 1.38.76l10.6-6.8a.9.9 0 0 0 0-1.52L9.38 4.44A.9.9 0 0 0 8 5.2z"/>
+          </svg>
+        </button>
+
+        <button class="mp-btn np-step" id="npNextBtn" aria-label="Berikutnya">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <rect x="17.2" y="5" width="2.8" height="14" rx="1"/>
+            <path d="M5 5.5v13a.8.8 0 0 0 1.26.66l9.2-6.5a.8.8 0 0 0 0-1.32l-9.2-6.5A.8.8 0 0 0 5 5.5z"/>
+          </svg>
+        </button>
+
+        <button class="mp-btn mp-repeat" id="npRepeatBtn" aria-label="Ulangi">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="17 1 21 5 17 9"/>
+            <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+            <polyline points="7 23 3 19 7 15"/>
+            <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+          </svg>
+          <span class="repeat-one-badge hidden" id="npRepeatOne">1</span>
+        </button>
+      </div>
+
+      <!-- Up Next Mini Queue -->
+      <div class="np-queue-block">
+        <div class="np-queue-head">
+          <span>Up Next</span>
+          <span id="npQueueCount" class="muted">0 lagu</span>
+        </div>
+        <div class="np-queue-list" id="npQueueList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Action Sheet / Dialog -->
+  <div class="sheet-modal hidden" id="actionSheetModal" role="dialog" aria-modal="true">
+    <div class="np-backdrop" id="actionSheetBackdrop"></div>
+    <div class="action-sheet" id="actionSheetContent"></div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Hidden HTML5 Audio for iTunes Preview Playback -->
+  <audio id="audioEngine" preload="metadata" crossorigin="anonymous"></audio>
+
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+	"appId": "com.adikreasi.play",
+	"appName": "ADIKREASI PLAY",
+	"webDir": "dist",
+	"android": {
+		"path": "android",
+		"allowMixedContent": true,
+		"backgroundColor": "#0B0613"
+	},
+	"server": {
+		"androidScheme": "https"
+	}
+}
