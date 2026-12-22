@@ -109,7 +109,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(14px + var(--safe-top)) 18px 10px;
+  padding: calc(12px + var(--safe-top)) 18px 8px;
 }
 
 .brand-lockup {
@@ -117,15 +117,16 @@ html, body {
   align-items: center;
   cursor: pointer;
   user-select: none;
+  min-width: 0;
 }
 
 .brand-logo {
-  height: 44px;
+  height: 56px;
   width: auto;
-  max-width: 210px;
+  max-width: min(230px, 62vw);
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 2px 12px rgba(236, 72, 153, 0.2));
+  filter: drop-shadow(0 2px 14px rgba(236, 72, 153, 0.28));
 }
 
 .header-actions {
