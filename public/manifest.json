@@ -1,0 +1,25 @@
+{
+  "name": "ADIKREASI PLAY",
+  "short_name": "ADIKREASI PLAY",
+  "description": "Pemutar musik modern dark purple-pink dengan iTunes Search API, YouTube Full Embed, dan Musik Lokal.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0613",
+  "theme_color": "#0B0613",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

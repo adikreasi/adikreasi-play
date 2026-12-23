@@ -2496,6 +2496,14 @@ function init() {
   state.discoverSongs.forEach(registerSong);
   renderSongList(el.discoverSongList, state.discoverSongs, state.discoverSongs);
   el.discoverCountLabel.textContent = `${state.discoverSongs.length}+ lagu siap putar`;
+
+  // Register PWA Service Worker on web/iPhone browsers (skip inside Capacitor native)
+  const isCapacitorNative = Boolean(window.Capacitor?.isNativePlatform?.());
+  if (!isCapacitorNative && 'serviceWorker' in navigator && /^https?:/.test(window.location.protocol)) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
 }
 
 init();
