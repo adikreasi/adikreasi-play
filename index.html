@@ -22,11 +22,14 @@
     <!-- Top Header -->
     <header class="app-header">
       <div class="brand-lockup" id="brandHomeBtn" role="button" tabindex="0" aria-label="ADIKREASI PLAY Home">
-        <img
-          src="./assets/logo-adikreasi-play.png"
-          alt="ADIKREASI PLAY"
-          class="brand-logo"
-        />
+        <div class="brand-stage">
+          <img
+            src="./assets/logo-adikreasi-top.png"
+            alt="ADIKREASI"
+            class="brand-logo-top"
+          />
+          <span class="brand-play-shimmer" aria-label="PLAY">PLAY</span>
+        </div>
       </div>
 
       <div class="header-actions">
@@ -114,14 +117,21 @@
           <div class="picks-carousel" id="picksCarousel"></div>
         </div>
 
-        <!-- Category Showcase (when Playlists/Artists/Albums/Podcasts selected) -->
+        <!-- Category Showcase (when Songs/Playlists/Artists/Albums/Podcasts selected) -->
         <div class="section-block hidden" id="categoryContentSection">
           <div class="section-head">
             <h2 id="categoryContentTitle">Playlists</h2>
             <button class="see-all-btn" id="resetCategoryBtn">All</button>
           </div>
+          <div class="region-filter hidden" id="regionFilterBar">
+            <button class="region-pill active" data-region="all">Semua</button>
+            <button class="region-pill" data-region="id">Indonesia</button>
+            <button class="region-pill" data-region="global">Internasional</button>
+          </div>
           <div id="categoryStatus" class="status-note hidden"></div>
           <div class="category-grid" id="categoryContentGrid"></div>
+          <div class="song-list hidden" id="categorySongList"></div>
+          <button class="load-more-btn hidden" id="categoryLoadMoreBtn">Muat Lebih Banyak</button>
         </div>
 
         <!-- Popular Songs -->
@@ -132,6 +142,17 @@
           </div>
 
           <div class="song-list" id="popularSongList"></div>
+        </div>
+
+        <!-- Endless Discovery Stream for All Tab -->
+        <div class="section-block" id="discoverStreamSection">
+          <div class="section-head">
+            <h2>Jelajahi Lebih Banyak</h2>
+            <span class="muted" id="discoverCountLabel">Indonesia &amp; Global</span>
+          </div>
+          <div class="song-list" id="discoverSongList"></div>
+          <div id="discoverSentinel" class="scroll-sentinel"></div>
+          <button class="load-more-btn" id="discoverLoadMoreBtn">Muat Lebih Banyak Lagu</button>
         </div>
       </section>
 
@@ -285,7 +306,7 @@
           </div>
           <div class="settings-row">
             <span>Versi Aplikasi</span>
-            <span class="muted">v1.1.0 · Login &amp; Musik Lokal</span>
+            <span class="muted">v1.2.0 · Infinite &amp; YouTube Hybrid</span>
           </div>
           <button class="danger-outline-btn" id="clearLocalDataBtn">Reset Data Akun Ini (Liked &amp; Riwayat)</button>
         </div>
@@ -447,7 +468,7 @@
         </div>
       </div>
 
-      <!-- Optional Attach YouTube URL/ID Row -->
+      <!-- Optional Attach YouTube URL/ID Row (with 1-tap Smart Paste) -->
       <div class="yt-link-bar" id="ytLinkBar">
         <input
           type="text"
@@ -455,7 +476,8 @@
           placeholder="Tempel link / ID YouTube untuk lagu full..."
           autocomplete="off"
         />
-        <button class="mini-attach-btn" id="attachYtBtn">Putar</button>
+        <button class="ghost-btn smart-paste-btn" id="smartPasteYtBtn" type="button" title="Tempel dari clipboard">Tempel</button>
+        <button class="mini-attach-btn" id="attachYtBtn" type="button">Putar</button>
       </div>
 
       <!-- Track Meta -->

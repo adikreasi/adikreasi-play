@@ -1951,3 +1951,143 @@ html, body {
   font-weight: 700;
   cursor: pointer;
 }
+
+/* === v1.2.0: Animated PLAY Shimmer, Infinite Feed, Region Filter, Smart Paste === */
+.brand-stage {
+  position: relative;
+  height: 56px;
+  aspect-ratio: 681 / 203;
+  max-width: min(230px, 62vw);
+  display: block;
+}
+
+.brand-logo-top {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 2px 12px rgba(236, 72, 153, 0.22));
+}
+
+.brand-play-shimmer {
+  position: absolute;
+  left: 37.3%;
+  top: 71.5%;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: clamp(11px, 3.6vw, 14px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  background: linear-gradient(
+    90deg,
+    #ff2e93 0%,
+    #a855f7 22%,
+    #ff7ad9 44%,
+    #7c3aed 66%,
+    #ff2e93 88%,
+    #a855f7 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 8px rgba(255, 62, 165, 0.48));
+  animation: playNeonShimmer 3.2s linear infinite;
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (min-width: 540px) {
+  .brand-play-shimmer {
+    font-size: 13.5px;
+  }
+}
+
+@keyframes playNeonShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 300% 50%; }
+}
+
+/* Distinct subtle neon mood tints for extra Top Picks cards */
+.pick-card.hue-1 img { filter: saturate(1.18) hue-rotate(-14deg); }
+.pick-card.hue-2 img { filter: saturate(1.1) hue-rotate(18deg) brightness(0.92); }
+.pick-card.hue-3 img { filter: sepia(0.28) saturate(1.3) hue-rotate(280deg); }
+.pick-card.hue-4 img { filter: contrast(1.08) saturate(1.22) hue-rotate(-24deg); }
+.pick-card.hue-5 img { filter: brightness(0.9) saturate(1.25) hue-rotate(24deg); }
+.pick-card.hue-6 img { filter: contrast(1.12) saturate(1.32) hue-rotate(-8deg); }
+.pick-card.hue-7 img { filter: saturate(1.15) hue-rotate(-32deg) brightness(0.95); }
+
+/* Region filter bar (Indonesia / Internasional) */
+.region-filter {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.region-pill {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.055);
+  color: #dcd1ee;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.region-pill.active {
+  background: var(--grad-pill);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+/* Load more & infinite scroll sentinel */
+.load-more-btn {
+  width: 100%;
+  margin-top: 14px;
+  padding: 11px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 105, 184, 0.35);
+  background: rgba(255, 62, 165, 0.12);
+  color: #ff9ed6;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s, transform 0.14s;
+}
+
+.load-more-btn:hover {
+  background: rgba(255, 62, 165, 0.22);
+}
+
+.load-more-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.scroll-sentinel {
+  height: 12px;
+  width: 100%;
+}
+
+.smart-paste-btn {
+  padding: 0 10px;
+  height: 36px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.artist-card-badge {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ff99d5;
+  background: rgba(255, 62, 165, 0.14);
+  padding: 1px 7px;
+  border-radius: 999px;
+}

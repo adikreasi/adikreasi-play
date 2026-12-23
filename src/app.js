@@ -1,14 +1,14 @@
-import { DEFAULT_SONGS, TOP_PICKS } from './data.js';
+import { DEFAULT_SONGS, TOP_PICKS, FEATURED_ARTISTS, DISCOVERY_QUERIES } from './data.js';
 
 const GLOBAL_KEYS = {
   accounts: 'akp_accounts_v1',
   session: 'akp_session_v1',
   ytApiKey: 'akp_yt_api_key_v1',
+  ytCache: 'akp_yt_cache_v1',
   playbackPref: 'akp_playback_pref_v1',
   userDataPrefix: 'akp_user_data_v1_'
 };
 
-// Legacy v1.0.0 keys (read once to preserve existing guest data)
 const LEGACY_KEYS = {
   liked: 'akp_liked_v1',
   recentSongs: 'akp_recent_songs_v1',
@@ -17,7 +17,24 @@ const LEGACY_KEYS = {
   ytMap: 'akp_yt_map_v1'
 };
 
-// IndexedDB for Local Music audio blobs (offline persistence across app restarts)
+// Normalize text for matching iTunes tracks to verified YouTube IDs & cache keys
+function normalizeKey(title, artist) {
+  return `${title || ''} ${artist || ''}`
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const VERIFIED_YT_INDEX = new Map();
+DEFAULT_SONGS.forEach((s) => {
+  if (s.youtubeId) {
+    const ids = [s.youtubeId, ...(s.altYoutubeIds || [])];
+    VERIFIED_YT_INDEX.set(normalizeKey(s.title, s.artist), ids);
+  }
+});
+
+// IndexedDB for Local Music audio blobs
 const LOCAL_DB_NAME = 'akp_local_audio_db';
 const LOCAL_STORE = 'tracks';
 const localUrlCache = new Map();
@@ -89,7 +106,7 @@ function saveJson(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Storage quota exceeded or unavailable
+    // quota exceeded
   }
 }
 
@@ -161,12 +178,25 @@ function extractYoutubeId(input) {
   }
 }
 
+function dedupeSongs(list) {
+  const seen = new Set();
+  const out = [];
+  for (const s of list) {
+    if (!s) continue;
+    const key = normalizeKey(s.title, s.artist) || s.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
+}
+
 // Per-account data bucket helpers
 function getDefaultUserData() {
   return {
     liked: ['ak-midnight-city'],
     recentSongs: [],
-    recentSearches: ['Rizky Febian', 'Hindia', 'Pamungkas'],
+    recentSearches: ['Tulus', 'Rizky Febian', 'Bruno Mars', 'Hindia'],
     playlists: [],
     ytMap: {},
     localSongs: []
@@ -181,17 +211,13 @@ function loadAccountData(accountId) {
   const key = userDataKey(accountId);
   const existing = loadJson(key, null);
   if (existing) {
-    return {
-      ...getDefaultUserData(),
-      ...existing
-    };
+    return { ...getDefaultUserData(), ...existing };
   }
-  // One-time migration from v1.0.0 keys for guest account
   if ((accountId || 'guest') === 'guest' && localStorage.getItem(LEGACY_KEYS.liked)) {
     const migrated = {
       liked: loadJson(LEGACY_KEYS.liked, ['ak-midnight-city']),
       recentSongs: loadJson(LEGACY_KEYS.recentSongs, []),
-      recentSearches: loadJson(LEGACY_KEYS.recentSearches, ['Rizky Febian', 'Hindia', 'Pamungkas']),
+      recentSearches: loadJson(LEGACY_KEYS.recentSearches, ['Tulus', 'Rizky Febian', 'Bruno Mars', 'Hindia']),
       playlists: loadJson(LEGACY_KEYS.playlists, []),
       ytMap: loadJson(LEGACY_KEYS.ytMap, {}),
       localSongs: []
@@ -202,14 +228,12 @@ function loadAccountData(accountId) {
   return getDefaultUserData();
 }
 
-// Load current session
 const initialSession = loadJson(GLOBAL_KEYS.session, null);
-const initialAccountId = initialSession?.id || 'guest';
-const initialData = loadAccountData(initialAccountId);
+const initialData = loadAccountData(initialSession?.id || 'guest');
 
 // State
 const state = {
-  currentUser: initialSession, // { id, name, email, photo, provider } | null
+  currentUser: initialSession,
   songsCatalog: [...DEFAULT_SONGS, ...(initialData.localSongs || [])],
   queue: [...DEFAULT_SONGS],
   currentIndex: 0,
@@ -219,15 +243,27 @@ const state = {
   repeat: 'off',
   activeTab: 'home',
   activeCategory: 'all',
+  activeRegion: 'all',
   activeLibTab: 'liked',
   playerMode: 'youtube',
   activeEngine: 'none',
   ytReady: false,
   ytPlayer: null,
   pendingYtId: null,
+  ytCandidates: [],
+  ytCandidateIdx: 0,
   seekTimer: null,
   isSeeking: false,
   authMode: 'login',
+  // Infinite discovery & category pagination state
+  discoverSongs: [],
+  discoverCursor: 0,
+  discoverLoading: false,
+  categorySongs: [],
+  categoryAlbums: [],
+  categoryCursor: 0,
+  categoryLoading: false,
+  artistArtCache: {},
   // Per-account persisted fields
   liked: initialData.liked,
   recentSongs: initialData.recentSongs,
@@ -235,7 +271,8 @@ const state = {
   playlists: initialData.playlists,
   ytMap: initialData.ytMap,
   localSongs: initialData.localSongs,
-  // Global preferences
+  // Global preferences & shared YouTube ID cache
+  ytCache: loadJson(GLOBAL_KEYS.ytCache, {}),
   ytApiKey: localStorage.getItem(GLOBAL_KEYS.ytApiKey) || '',
   playbackPref: localStorage.getItem(GLOBAL_KEYS.playbackPref) || 'youtube'
 };
@@ -266,13 +303,14 @@ function applyAccountData(accountId) {
   state.songsCatalog = [...DEFAULT_SONGS];
   state.localSongs.forEach(registerSong);
   state.recentSongs.forEach(registerSong);
+  state.discoverSongs.forEach(registerSong);
   renderAllLists();
   renderRecentSearches();
   updateProfileUI();
   updatePlaybackUI();
 }
 
-// SVG icons
+// Icons
 const ICONS = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6a.9.9 0 0 0 1.38.76l10.6-6.8a.9.9 0 0 0 0-1.52L9.38 4.44A.9.9 0 0 0 8 5.2z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.4"/><rect x="13.5" y="5" width="4" height="14" rx="1.4"/></svg>',
@@ -280,9 +318,31 @@ const ICONS = {
   userSvg: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.2c.8-3.8 3.7-6 7.5-6s6.7 2.2 7.5 6a1 1 0 0 1-1 1.2h-13a1 1 0 0 1-1-1.2z"/></svg>'
 };
 
+// Smart YouTube candidate resolver (user custom -> global cache -> verified index -> song fields)
+function getYoutubeCandidates(song) {
+  if (!song || song.source === 'local') return [];
+  const out = [];
+  const push = (id) => {
+    if (id && !out.includes(id)) out.push(id);
+  };
+  if (state.ytMap[song.id]) push(state.ytMap[song.id]);
+  if (song.youtubeId) push(song.youtubeId);
+  if (Array.isArray(song.altYoutubeIds)) song.altYoutubeIds.forEach(push);
+
+  const norm = normalizeKey(song.title, song.artist);
+  const cached = state.ytCache[norm];
+  if (Array.isArray(cached)) cached.forEach(push);
+  else if (typeof cached === 'string') push(cached);
+
+  const verified = VERIFIED_YT_INDEX.get(norm);
+  if (Array.isArray(verified)) verified.forEach(push);
+
+  return out;
+}
+
 function getEffectiveYtId(song) {
-  if (!song || song.source === 'local') return null;
-  return state.ytMap[song.id] || song.youtubeId || null;
+  const list = getYoutubeCandidates(song);
+  return list.length ? list[0] : null;
 }
 
 function registerSong(song) {
@@ -323,13 +383,21 @@ const el = {
   seeAllPicksBtn: document.getElementById('seeAllPicksBtn'),
   categoryContentSection: document.getElementById('categoryContentSection'),
   categoryContentTitle: document.getElementById('categoryContentTitle'),
+  regionFilterBar: document.getElementById('regionFilterBar'),
   categoryStatus: document.getElementById('categoryStatus'),
   categoryContentGrid: document.getElementById('categoryContentGrid'),
+  categorySongList: document.getElementById('categorySongList'),
+  categoryLoadMoreBtn: document.getElementById('categoryLoadMoreBtn'),
   resetCategoryBtn: document.getElementById('resetCategoryBtn'),
   popularSongsSection: document.getElementById('popularSongsSection'),
   popularHeading: document.getElementById('popularHeading'),
   popularSongList: document.getElementById('popularSongList'),
   seeAllSongsBtn: document.getElementById('seeAllSongsBtn'),
+  discoverStreamSection: document.getElementById('discoverStreamSection'),
+  discoverCountLabel: document.getElementById('discoverCountLabel'),
+  discoverSongList: document.getElementById('discoverSongList'),
+  discoverSentinel: document.getElementById('discoverSentinel'),
+  discoverLoadMoreBtn: document.getElementById('discoverLoadMoreBtn'),
   // Search View
   searchViewInput: document.getElementById('searchViewInput'),
   searchViewGoBtn: document.getElementById('searchViewGoBtn'),
@@ -372,7 +440,6 @@ const el = {
   authBackdrop: document.getElementById('authBackdrop'),
   closeAuthBtn: document.getElementById('closeAuthBtn'),
   authTitle: document.getElementById('authTitle'),
-  authSubtitle: document.getElementById('authSubtitle'),
   authTabLogin: document.getElementById('authTabLogin'),
   authTabRegister: document.getElementById('authTabRegister'),
   authEmailForm: document.getElementById('authEmailForm'),
@@ -420,6 +487,7 @@ const el = {
   npSourceBadge: document.getElementById('npSourceBadge'),
   ytLinkBar: document.getElementById('ytLinkBar'),
   ytLinkInput: document.getElementById('ytLinkInput'),
+  smartPasteYtBtn: document.getElementById('smartPasteYtBtn'),
   attachYtBtn: document.getElementById('attachYtBtn'),
   npTitle: document.getElementById('npTitle'),
   npArtist: document.getElementById('npArtist'),
@@ -443,7 +511,6 @@ const el = {
   toast: document.getElementById('toast')
 };
 
-// Toast
 let toastTimer = null;
 function showToast(msg) {
   el.toast.textContent = msg;
@@ -489,7 +556,6 @@ function showAuthError(msg) {
 }
 
 function completeLogin(user) {
-  // Persist current guest/previous user data before switching
   saveCurrentUserData();
   state.currentUser = {
     id: user.id,
@@ -561,9 +627,10 @@ function updateProfileUI() {
   el.statPlaylists.textContent = TOP_PICKS.length + state.playlists.length;
   el.statPlayed.textContent = state.recentSongs.length;
   el.ytApiKeyInput.value = state.ytApiKey;
+  const cachedCount = Object.keys(state.ytCache).length;
   el.ytKeyStatus.textContent = state.ytApiKey
-    ? 'API key tersimpan — pencarian YouTube penuh otomatis aktif.'
-    : 'Belum diisi — mode tempel link / cari di YouTube + audio preview aktif.';
+    ? `API key aktif · ${cachedCount} lagu tersimpan di cache YouTube permanen.`
+    : `Belum diisi · ${DEFAULT_SONGS.length} lagu resmi siap putar full + ${cachedCount} cache.`;
   el.playbackPrefSelect.value = state.playbackPref;
 }
 
@@ -588,7 +655,6 @@ async function handleImportLocalFiles(fileList) {
     showToast('Pilih file audio (MP3/M4A/WAV/OGG/FLAC).');
     return;
   }
-
   const accId = getAccountId();
   let added = 0;
   for (const file of files) {
@@ -607,19 +673,15 @@ async function handleImportLocalFiles(fileList) {
       youtubeId: null,
       source: 'local'
     };
-
     try {
       await saveLocalBlob(accId, id, file);
     } catch {
-      // If IndexedDB fails, keep playable for current session only
       localUrlCache.set(`${accId}::${id}`, URL.createObjectURL(file));
     }
-
     state.localSongs.unshift(track);
     registerSong(track);
     added += 1;
   }
-
   saveCurrentUserData();
   renderLibrary();
   showToast(`${added} lagu lokal ditambahkan!`);
@@ -651,10 +713,10 @@ async function removeLocalSong(songId) {
 }
 
 // =========================================================================
-// iTunes Search API
+// iTunes Search & Lookup APIs
 // =========================================================================
-async function searchItunes(term, entity = 'song', limit = 20) {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=${entity}&country=ID&limit=${limit}`;
+async function searchItunes(term, entity = 'song', limit = 25, country = 'ID') {
+  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=${entity}&country=${country}&limit=${limit}`;
   const fallbackUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=${entity}&limit=${limit}`;
   const target = entity === 'podcast' ? fallbackUrl : url;
   const res = await fetch(target);
@@ -663,9 +725,20 @@ async function searchItunes(term, entity = 'song', limit = 20) {
   return Array.isArray(data.results) ? data.results : [];
 }
 
+async function lookupAlbumTracks(collectionId) {
+  const url = `https://itunes.apple.com/lookup?id=${encodeURIComponent(collectionId)}&entity=song&country=ID`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const results = Array.isArray(data.results) ? data.results : [];
+  return results.filter((item) => item.wrapperType === 'track' && item.kind === 'song').map(mapItunesSong);
+}
+
 function mapItunesSong(item) {
   const art = (item.artworkUrl100 || item.artworkUrl60 || './assets/song-midnight.jpg')
     .replace('100x100bb', '600x600bb');
+  const norm = normalizeKey(item.trackName, item.artistName);
+  const verified = VERIFIED_YT_INDEX.get(norm);
   return {
     id: `it-${item.trackId}`,
     title: item.trackName || 'Untitled',
@@ -674,36 +747,43 @@ function mapItunesSong(item) {
     artwork: art,
     previewUrl: item.previewUrl || '',
     durationMs: item.trackTimeMillis || 30000,
-    youtubeId: null,
+    youtubeId: verified ? verified[0] : null,
+    altYoutubeIds: verified ? verified.slice(1) : [],
     source: 'itunes'
   };
 }
 
-async function lookupYoutubeId(song) {
-  const existing = getEffectiveYtId(song);
-  if (existing) return existing;
-  if (!state.ytApiKey || song.source === 'local') return null;
+// =========================================================================
+// YouTube Hybrid Resolver + Permanent Cache (Option D)
+// =========================================================================
+async function lookupYoutubeCandidates(song) {
+  const existing = getYoutubeCandidates(song);
+  if (existing.length) return existing;
+  if (!state.ytApiKey || song.source === 'local') return [];
   try {
     const q = `${song.title} ${song.artist} official audio`;
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&videoEmbeddable=true&q=${encodeURIComponent(q)}&key=${encodeURIComponent(state.ytApiKey)}`;
+    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=5&videoEmbeddable=true&q=${encodeURIComponent(q)}&key=${encodeURIComponent(state.ytApiKey)}`;
     const res = await fetch(url);
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const data = await res.json();
-    const vid = data?.items?.[0]?.id?.videoId || null;
-    if (vid) {
-      state.ytMap[song.id] = vid;
-      saveCurrentUserData();
-      song.youtubeId = vid;
+    const ids = (data?.items || []).map((i) => i?.id?.videoId).filter(Boolean);
+    if (ids.length) {
+      const norm = normalizeKey(song.title, song.artist);
+      state.ytCache[norm] = ids;
+      saveJson(GLOBAL_KEYS.ytCache, state.ytCache);
+      song.youtubeId = ids[0];
+      song.altYoutubeIds = ids.slice(1);
       registerSong(song);
+      updateProfileUI();
     }
-    return vid;
+    return ids;
   } catch {
-    return null;
+    return [];
   }
 }
 
 // =========================================================================
-// YouTube IFrame API Loader & Engine
+// YouTube IFrame API Engine with Multi-Candidate Auto-Fallback
 // =========================================================================
 function loadYouTubeApi() {
   if (window.YT && window.YT.Player) {
@@ -758,7 +838,21 @@ function initYouTubePlayer() {
         }
       },
       onError: () => {
-        showToast('Video tidak tersedia untuk embed. Coba tautan YouTube lain.');
+        // Auto-fallback to next embeddable YouTube candidate if available
+        if (state.ytCandidateIdx + 1 < state.ytCandidates.length) {
+          state.ytCandidateIdx += 1;
+          const nextId = state.ytCandidates[state.ytCandidateIdx];
+          showToast('Video dibatasi embed, mencoba alternatif...');
+          state.ytPlayer?.loadVideoById?.(nextId);
+          return;
+        }
+        // Fallback to instant audio preview if available
+        if (state.currentSong?.previewUrl) {
+          showToast('Video tidak bisa di-embed, memutar preview audio.');
+          startAudioPreviewPlayback(state.currentSong.previewUrl, 'Audio Preview');
+          return;
+        }
+        showToast('Video dibatasi embed. Coba tombol Buka di YouTube atau tempel link lain.');
         state.isPlaying = false;
         updatePlaybackUI();
       }
@@ -822,17 +916,16 @@ async function playSong(song, queueList = null, { openSheet = false } = {}) {
   state.currentIndex = qIdx >= 0 ? qIdx : 0;
   state.currentSong = song;
 
-  // Save to recently played (per account)
-  state.recentSongs = [song, ...state.recentSongs.filter((s) => s.id !== song.id)].slice(0, 25);
+  state.recentSongs = [song, ...state.recentSongs.filter((s) => s.id !== song.id)].slice(0, 30);
   saveCurrentUserData();
 
   updateTrackMetaUI();
-  renderAllLists();
+  updatePlaybackUI();
+  renderLibrary();
   updateProfileUI();
 
   if (openSheet) openNowPlaying();
 
-  // Local audio file playback
   if (song.source === 'local') {
     const localUrl = await resolveLocalAudioUrl(song);
     if (!localUrl) {
@@ -849,21 +942,24 @@ async function playSong(song, queueList = null, { openSheet = false } = {}) {
 
   el.ytLinkBar.classList.remove('hidden');
 
-  // Check if we have or can resolve YouTube ID
-  let ytId = getEffectiveYtId(song);
-  if (!ytId && state.ytApiKey && state.playbackPref === 'youtube') {
+  let candidates = getYoutubeCandidates(song);
+  if (!candidates.length && state.ytApiKey && state.playbackPref === 'youtube') {
     showToast('Mencari lagu penuh di YouTube...');
-    ytId = await lookupYoutubeId(song);
+    candidates = await lookupYoutubeCandidates(song);
   }
 
   const preferYoutube = state.playbackPref === 'youtube' || !song.previewUrl;
 
-  if (ytId && preferYoutube) {
-    startYouTubePlayback(ytId);
+  if (candidates.length && preferYoutube) {
+    state.ytCandidates = candidates;
+    state.ytCandidateIdx = 0;
+    startYouTubePlayback(candidates[0]);
   } else if (song.previewUrl) {
     startAudioPreviewPlayback(song.previewUrl, 'Audio Preview');
-  } else if (ytId) {
-    startYouTubePlayback(ytId);
+  } else if (candidates.length) {
+    state.ytCandidates = candidates;
+    state.ytCandidateIdx = 0;
+    startYouTubePlayback(candidates[0]);
   } else {
     pauseAudio();
     pauseYouTube();
@@ -915,12 +1011,10 @@ function startAudioPreviewPlayback(url, badgeLabel = 'Audio Preview') {
 
 function togglePlayPause() {
   if (!state.currentSong) return;
-
   if (state.activeEngine === 'none') {
     playSong(state.currentSong, state.queue);
     return;
   }
-
   if (state.activeEngine === 'youtube') {
     if (!state.ytReady || !state.ytPlayer) {
       const ytId = getEffectiveYtId(state.currentSong);
@@ -1101,7 +1195,7 @@ function updatePlaybackUI() {
 
 function renderTopPicks() {
   el.picksCarousel.innerHTML = TOP_PICKS.map((pick) => `
-    <article class="pick-card ${pick.showPlay ? '' : 'no-play'}" data-pick-id="${pick.id}">
+    <article class="pick-card ${pick.showPlay ? '' : 'no-play'} ${pick.tint || ''}" data-pick-id="${pick.id}">
       <img src="${escapeHtml(pick.cover)}" alt="${escapeHtml(pick.title)}" loading="lazy" />
       <div class="pick-info">
         <h3 class="pick-title">${escapeHtml(pick.title)}</h3>
@@ -1115,14 +1209,14 @@ function renderTopPicks() {
     card.addEventListener('click', (e) => {
       const pick = TOP_PICKS.find((p) => p.id === card.dataset.pickId);
       if (!pick) return;
-      const songs = pick.songIds.map(getSongById).filter(Boolean);
+      const curated = pick.songIds.map(getSongById).filter(Boolean);
       if (e.target.closest('[data-pick-play]')) {
         e.stopPropagation();
-        if (songs.length) playSong(songs[0], songs);
+        if (curated.length) playSong(curated[0], curated);
         showToast(`Memutar ${pick.title}`);
         return;
       }
-      openPlaylistSheet(pick.title, pick.subtitle, songs);
+      openExpandedPlaylistSheet(pick);
     });
   });
 }
@@ -1150,7 +1244,7 @@ function renderSongList(container, songs, queueContext = songs) {
           ${isActive
             ? `<div class="eq-bars ${state.isPlaying ? '' : 'paused'}" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
                <button class="row-play-pause" data-toggle-row aria-label="Play/Pause">${state.isPlaying ? ICONS.pause : ICONS.play}</button>`
-            : `${isLocal ? '<span class="row-local-dot">Lokal</span>' : (hasYt ? '' : '<span class="row-yt-dot">iTunes</span>')}
+            : `${isLocal ? '<span class="row-local-dot">Lokal</span>' : (hasYt ? '<span class="row-yt-dot">YT Full</span>' : '')}
                <button class="row-more-btn" data-more-id="${escapeHtml(song.id)}" aria-label="Opsi lagu">${ICONS.dots}</button>`
           }
         </div>
@@ -1189,7 +1283,11 @@ function renderQueue() {
 }
 
 function renderAllLists() {
-  renderSongList(el.popularSongList, DEFAULT_SONGS, DEFAULT_SONGS);
+  // Show crisp top 5 Popular Songs matching the mockup cleanly
+  renderSongList(el.popularSongList, DEFAULT_SONGS.slice(0, 5), DEFAULT_SONGS);
+  if (state.discoverSongs.length) {
+    renderSongList(el.discoverSongList, state.discoverSongs, state.discoverSongs);
+  }
   renderLibrary();
 }
 
@@ -1201,8 +1299,9 @@ function renderLibrary() {
     ...TOP_PICKS.map((p) => ({
       id: p.id,
       title: p.title,
-      subtitle: `${p.songIds.length} lagu · Top Pick`,
+      subtitle: `${p.subtitle} · 25+ lagu`,
       cover: p.cover,
+      pickRef: p,
       songs: p.songIds.map(getSongById).filter(Boolean)
     })),
     ...state.playlists.map((p) => ({
@@ -1225,7 +1324,9 @@ function renderLibrary() {
   el.userPlaylistGrid.querySelectorAll('.grid-card').forEach((card) => {
     card.addEventListener('click', () => {
       const pl = allPlaylists.find((x) => x.id === card.dataset.plId);
-      if (pl) openPlaylistSheet(pl.title, pl.subtitle, pl.songs);
+      if (!pl) return;
+      if (pl.pickRef) openExpandedPlaylistSheet(pl.pickRef);
+      else openPlaylistSheet(pl.title, pl.subtitle, pl.songs);
     });
   });
 
@@ -1251,7 +1352,123 @@ function renderRecentSearches() {
 }
 
 // =========================================================================
-// Navigation & Category Switching
+// Endless Discovery Feed ("All" Tab Infinite Scroll)
+// =========================================================================
+async function loadMoreDiscoverSongs() {
+  if (state.discoverLoading) return;
+  state.discoverLoading = true;
+  el.discoverLoadMoreBtn.disabled = true;
+  el.discoverLoadMoreBtn.textContent = 'Memuat lagu lainnya...';
+
+  const queries = DISCOVERY_QUERIES.all;
+  // On first batch, seed with remaining 19 verified YouTube songs immediately!
+  if (state.discoverSongs.length === 0) {
+    state.discoverSongs = [...DEFAULT_SONGS.slice(5)];
+    state.discoverSongs.forEach(registerSong);
+    renderSongList(el.discoverSongList, state.discoverSongs, state.discoverSongs);
+  }
+
+  try {
+    const q1 = queries[state.discoverCursor % queries.length];
+    const q2 = queries[(state.discoverCursor + 1) % queries.length];
+    state.discoverCursor += 2;
+    const [r1, r2] = await Promise.allSettled([
+      searchItunes(q1, 'song', 15),
+      searchItunes(q2, 'song', 15)
+    ]);
+    const incoming = [];
+    if (r1.status === 'fulfilled') incoming.push(...r1.value.map(mapItunesSong));
+    if (r2.status === 'fulfilled') incoming.push(...r2.value.map(mapItunesSong));
+    incoming.forEach(registerSong);
+    state.discoverSongs = dedupeSongs([...state.discoverSongs, ...incoming]);
+    renderSongList(el.discoverSongList, state.discoverSongs, state.discoverSongs);
+    el.discoverCountLabel.textContent = `${state.discoverSongs.length}+ lagu`;
+  } catch {
+    el.discoverCountLabel.textContent = `${state.discoverSongs.length} lagu (offline)`;
+  } finally {
+    state.discoverLoading = false;
+    el.discoverLoadMoreBtn.disabled = false;
+    el.discoverLoadMoreBtn.textContent = 'Muat Lebih Banyak Lagu';
+  }
+}
+
+function setupInfiniteScroll() {
+  if (!('IntersectionObserver' in window) || !el.discoverSentinel) return;
+  const observer = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting) && state.activeTab === 'home' && state.activeCategory === 'all') {
+      loadMoreDiscoverSongs();
+    }
+  }, { rootMargin: '260px' });
+  observer.observe(el.discoverSentinel);
+}
+
+// =========================================================================
+// Expanded Playlist Sheet (25–30+ Songs + Load More)
+// =========================================================================
+async function openExpandedPlaylistSheet(pick) {
+  let songs = pick.songIds.map(getSongById).filter(Boolean);
+  let termIdx = 0;
+
+  openActionSheet(`
+    <h3 class="sheet-title">${escapeHtml(pick.title)} <span class="muted" id="plSheetCount">(${songs.length} lagu)</span></h3>
+    <p class="settings-desc" style="margin-bottom:10px">${escapeHtml(pick.subtitle)}</p>
+    <button class="pill-action-btn" style="width:100%;margin-bottom:12px" id="sheetPlayAllBtn">▶ Putar Semua</button>
+    <div class="song-list" id="sheetSongList" style="max-height:48vh;overflow-y:auto"></div>
+    <button class="load-more-btn" id="plSheetLoadMoreBtn">Muat Lebih Banyak Lagu</button>
+  `);
+
+  const listEl = document.getElementById('sheetSongList');
+  const countEl = document.getElementById('plSheetCount');
+  const moreBtn = document.getElementById('plSheetLoadMoreBtn');
+  const playAllBtn = document.getElementById('sheetPlayAllBtn');
+
+  const sync = () => {
+    renderSongList(listEl, songs, songs);
+    if (countEl) countEl.textContent = `(${songs.length} lagu)`;
+  };
+  sync();
+
+  playAllBtn.onclick = () => {
+    if (songs.length) playSong(songs[0], songs);
+    closeActionSheet();
+  };
+
+  async function fetchBatch() {
+    if (!pick.queryTerms?.length) {
+      moreBtn.classList.add('hidden');
+      return;
+    }
+    moreBtn.disabled = true;
+    moreBtn.textContent = 'Memuat banyak lagu...';
+    try {
+      const qA = pick.queryTerms[termIdx % pick.queryTerms.length];
+      const qB = pick.queryTerms[(termIdx + 1) % pick.queryTerms.length];
+      termIdx += 2;
+      const [a, b] = await Promise.allSettled([
+        searchItunes(qA, 'song', 20),
+        searchItunes(qB, 'song', 20)
+      ]);
+      const extra = [];
+      if (a.status === 'fulfilled') extra.push(...a.value.map(mapItunesSong));
+      if (b.status === 'fulfilled') extra.push(...b.value.map(mapItunesSong));
+      extra.forEach(registerSong);
+      songs = dedupeSongs([...songs, ...extra]);
+      sync();
+    } catch {
+      showToast('Gagal memuat lagu tambahan.');
+    } finally {
+      moreBtn.disabled = false;
+      moreBtn.textContent = 'Muat Lebih Banyak Lagu';
+    }
+  }
+
+  moreBtn.onclick = fetchBatch;
+  // Automatically enrich playlist on open so it immediately feels rich (25–35+ songs!)
+  fetchBatch();
+}
+
+// =========================================================================
+// Navigation & Rich Category Views (Songs, Playlists, Artists, Albums, Podcasts)
 // =========================================================================
 function switchTab(tab) {
   state.activeTab = tab;
@@ -1274,8 +1491,18 @@ function switchTab(tab) {
   }
 }
 
-async function handleCategoryChange(cat) {
+async function handleCategoryChange(cat, resetRegion = true) {
   state.activeCategory = cat;
+  if (resetRegion) {
+    state.activeRegion = 'all';
+    document.querySelectorAll('#regionFilterBar .region-pill').forEach((b) => {
+      b.classList.toggle('active', b.dataset.region === 'all');
+    });
+  }
+  state.categoryCursor = 0;
+  state.categorySongs = [];
+  state.categoryAlbums = [];
+
   document.querySelectorAll('#categoryStrip .chip').forEach((c) => {
     const active = c.dataset.category === cat;
     c.classList.toggle('active', active);
@@ -1285,77 +1512,100 @@ async function handleCategoryChange(cat) {
   if (cat === 'all') {
     el.topPicksSection.classList.remove('hidden');
     el.popularSongsSection.classList.remove('hidden');
-    el.categoryContentSection.classList.add('hidden');
-    return;
-  }
-
-  if (cat === 'songs') {
-    el.topPicksSection.classList.add('hidden');
-    el.popularSongsSection.classList.remove('hidden');
+    el.discoverStreamSection.classList.remove('hidden');
     el.categoryContentSection.classList.add('hidden');
     return;
   }
 
   el.topPicksSection.classList.add('hidden');
   el.popularSongsSection.classList.add('hidden');
+  el.discoverStreamSection.classList.add('hidden');
   el.categoryContentSection.classList.remove('hidden');
   el.categoryContentGrid.innerHTML = '';
+  el.categorySongList.innerHTML = '';
+  el.categoryLoadMoreBtn.classList.add('hidden');
+
+  const showRegion = cat === 'songs' || cat === 'artists' || cat === 'albums';
+  el.regionFilterBar.classList.toggle('hidden', !showRegion);
 
   const labelMap = {
-    playlists: 'Playlists',
-    artists: 'Popular Artists',
-    albums: 'Featured Albums',
+    songs: 'All Songs',
+    playlists: 'Playlists Pilihan',
+    artists: 'Artis Populer (ID & Global)',
+    albums: 'Album Populer (ID & Global)',
     podcasts: 'Podcasts'
   };
   el.categoryContentTitle.textContent = labelMap[cat] || cat;
 
+  if (cat === 'songs') {
+    el.categoryContentGrid.classList.add('hidden');
+    el.categorySongList.classList.remove('hidden');
+    const base = state.activeRegion === 'all'
+      ? DEFAULT_SONGS
+      : DEFAULT_SONGS.filter((s) => s.region === state.activeRegion);
+    state.categorySongs = [...base];
+    renderSongList(el.categorySongList, state.categorySongs, state.categorySongs);
+    el.categoryLoadMoreBtn.classList.remove('hidden');
+    await loadMoreCategoryItems();
+    return;
+  }
+
+  el.categoryContentGrid.classList.remove('hidden');
+  el.categorySongList.classList.add('hidden');
+
   if (cat === 'playlists') {
     el.categoryStatus.classList.add('hidden');
     const items = [
-      ...TOP_PICKS.map((p) => ({ title: p.title, sub: p.subtitle, cover: p.cover, songs: p.songIds.map(getSongById).filter(Boolean) })),
-      ...state.playlists.map((p) => ({ title: p.name, sub: `${p.songIds.length} lagu`, cover: './assets/top-hits.jpg', songs: p.songIds.map(getSongById).filter(Boolean) }))
+      ...TOP_PICKS.map((p) => ({ title: p.title, sub: `${p.subtitle} · 25+ lagu`, cover: p.cover, tint: p.tint || '', pickRef: p })),
+      ...state.playlists.map((p) => ({ title: p.name, sub: `${p.songIds.length} lagu · Custom`, cover: './assets/top-hits.jpg', tint: '', songs: p.songIds.map(getSongById).filter(Boolean) }))
     ];
     el.categoryContentGrid.innerHTML = items.map((it, i) => `
-      <div class="grid-card" data-cat-pl="${i}">
-        <img src="${escapeHtml(it.cover)}" alt="${escapeHtml(it.title)}" />
+      <div class="grid-card ${it.tint}" data-cat-pl="${i}">
+        <img src="${escapeHtml(it.cover)}" alt="${escapeHtml(it.title)}" loading="lazy" />
         <div class="grid-card-title">${escapeHtml(it.title)}</div>
         <div class="grid-card-sub">${escapeHtml(it.sub)}</div>
       </div>
     `).join('');
     el.categoryContentGrid.querySelectorAll('.grid-card').forEach((card, i) => {
-      card.addEventListener('click', () => openPlaylistSheet(items[i].title, items[i].sub, items[i].songs));
+      card.addEventListener('click', () => {
+        if (items[i].pickRef) openExpandedPlaylistSheet(items[i].pickRef);
+        else openPlaylistSheet(items[i].title, items[i].sub, items[i].songs);
+      });
     });
     return;
   }
 
-  el.categoryStatus.textContent = 'Memuat data dari iTunes Search API...';
+  if (cat === 'artists') {
+    renderArtistsDirectory();
+    return;
+  }
+
+  if (cat === 'albums') {
+    el.categoryLoadMoreBtn.classList.remove('hidden');
+    await loadMoreCategoryItems();
+    return;
+  }
+
+  // Podcasts
+  el.categoryStatus.textContent = 'Memuat podcast dari iTunes Search API...';
   el.categoryStatus.classList.remove('hidden');
   try {
-    const queryMap = { artists: 'indonesia pop', albums: 'indonesia hits', podcasts: 'kreatif musik indonesia' };
-    const entityMap = { artists: 'musicArtist', albums: 'album', podcasts: 'podcast' };
-    const results = await searchItunes(queryMap[cat], entityMap[cat], 10);
+    const results = await searchItunes('podcast kreatif musik indonesia', 'podcast', 20);
     el.categoryStatus.classList.add('hidden');
-
-    if (!results.length) {
-      el.categoryContentGrid.innerHTML = '<div class="empty-state">Tidak ada hasil ditemukan.</div>';
-      return;
-    }
-
     el.categoryContentGrid.innerHTML = results.map((item, idx) => {
-      const title = item.collectionName || item.artistName || item.trackName || 'Item';
-      const sub = item.primaryGenreName || item.artistName || '';
+      const title = item.collectionName || item.trackName || 'Podcast';
+      const sub = item.artistName || 'Podcast';
       const img = (item.artworkUrl100 || './assets/chill-vibes.jpg').replace('100x100bb', '400x400bb');
       return `
-        <div class="grid-card ${cat === 'artists' ? 'round-art' : ''}" data-cat-idx="${idx}">
+        <div class="grid-card" data-pod-idx="${idx}">
           <img src="${escapeHtml(img)}" alt="${escapeHtml(title)}" loading="lazy" onerror="this.src='./assets/chill-vibes.jpg'" />
           <div class="grid-card-title">${escapeHtml(title)}</div>
           <div class="grid-card-sub">${escapeHtml(sub)}</div>
         </div>
       `;
     }).join('');
-
     el.categoryContentGrid.querySelectorAll('.grid-card').forEach((card) => {
-      const item = results[Number(card.dataset.catIdx)];
+      const item = results[Number(card.dataset.podIdx)];
       card.addEventListener('click', () => {
         const term = item.artistName || item.collectionName || item.trackName;
         switchTab('search');
@@ -1364,7 +1614,183 @@ async function handleCategoryChange(cat) {
       });
     });
   } catch {
-    el.categoryStatus.textContent = 'Gagal memuat dari iTunes API. Periksa koneksi internet Anda.';
+    el.categoryStatus.textContent = 'Gagal memuat podcast. Periksa koneksi internet.';
+  }
+}
+
+function renderArtistsDirectory() {
+  const list = state.activeRegion === 'all'
+    ? FEATURED_ARTISTS
+    : FEATURED_ARTISTS.filter((a) => a.region === state.activeRegion);
+
+  el.categoryStatus.classList.add('hidden');
+  el.categoryContentGrid.innerHTML = list.map((artist, idx) => {
+    const cachedImg = state.artistArtCache[artist.name] || artist.fallbackArt;
+    return `
+      <div class="grid-card round-art" data-artist-idx="${idx}">
+        <img src="${escapeHtml(cachedImg)}" data-artist-img="${escapeHtml(artist.name)}" alt="${escapeHtml(artist.name)}" loading="lazy" onerror="this.src='${escapeHtml(artist.fallbackArt)}'" />
+        <div class="grid-card-title">${escapeHtml(artist.name)}</div>
+        <div class="grid-card-sub">${escapeHtml(artist.genre)}</div>
+      </div>
+    `;
+  }).join('');
+
+  el.categoryContentGrid.querySelectorAll('.grid-card').forEach((card) => {
+    const artist = list[Number(card.dataset.artistIdx)];
+    card.addEventListener('click', () => openArtistSongsSheet(artist));
+  });
+
+  // Lazily enrich artist avatars with real iTunes artwork
+  list.slice(0, 16).forEach(async (artist) => {
+    if (state.artistArtCache[artist.name]) return;
+    try {
+      const res = await searchItunes(artist.name, 'song', 1, artist.region === 'id' ? 'ID' : 'US');
+      const art = res?.[0]?.artworkUrl100?.replace('100x100bb', '400x400bb');
+      if (art) {
+        state.artistArtCache[artist.name] = art;
+        const imgEl = el.categoryContentGrid.querySelector(`img[data-artist-img="${CSS.escape(artist.name)}"]`);
+        if (imgEl) imgEl.src = art;
+      }
+    } catch {
+      // keep fallback artwork
+    }
+  });
+}
+
+async function openArtistSongsSheet(artist) {
+  openActionSheet(`
+    <h3 class="sheet-title">${escapeHtml(artist.name)} <span class="muted">(${escapeHtml(artist.genre)})</span></h3>
+    <button class="pill-action-btn" style="width:100%;margin-bottom:12px" id="artistPlayAllBtn">▶ Putar Lagu Populer</button>
+    <div id="artistStatus" class="status-note">Memuat lagu-lagu ${escapeHtml(artist.name)}...</div>
+    <div class="song-list" id="artistSongList" style="max-height:50vh;overflow-y:auto"></div>
+  `);
+  const statusEl = document.getElementById('artistStatus');
+  const listEl = document.getElementById('artistSongList');
+  const playBtn = document.getElementById('artistPlayAllBtn');
+  let songs = DEFAULT_SONGS.filter((s) => s.artist.toLowerCase().includes(artist.name.toLowerCase()));
+  if (songs.length) renderSongList(listEl, songs, songs);
+
+  try {
+    const raw = await searchItunes(artist.name, 'song', 30, artist.region === 'id' ? 'ID' : 'US');
+    const fetched = raw.map(mapItunesSong);
+    fetched.forEach(registerSong);
+    songs = dedupeSongs([...songs, ...fetched]);
+    statusEl.classList.add('hidden');
+    renderSongList(listEl, songs, songs);
+    playBtn.onclick = () => {
+      if (songs.length) playSong(songs[0], songs);
+      closeActionSheet();
+    };
+  } catch {
+    statusEl.textContent = songs.length ? '' : 'Gagal memuat lagu dari iTunes API.';
+  }
+}
+
+async function openAlbumSheet(album) {
+  openActionSheet(`
+    <h3 class="sheet-title">${escapeHtml(album.collectionName || 'Album')}</h3>
+    <p class="settings-desc" style="margin-bottom:10px">${escapeHtml(album.artistName || '')} · ${escapeHtml(album.primaryGenreName || '')}</p>
+    <button class="pill-action-btn" style="width:100%;margin-bottom:12px" id="albumPlayAllBtn">▶ Putar Album</button>
+    <div id="albumStatus" class="status-note">Memuat daftar lagu album...</div>
+    <div class="song-list" id="albumSongList" style="max-height:50vh;overflow-y:auto"></div>
+  `);
+  const statusEl = document.getElementById('albumStatus');
+  const listEl = document.getElementById('albumSongList');
+  const playBtn = document.getElementById('albumPlayAllBtn');
+
+  try {
+    const tracks = await lookupAlbumTracks(album.collectionId);
+    tracks.forEach(registerSong);
+    statusEl.classList.add('hidden');
+    if (!tracks.length) {
+      listEl.innerHTML = '<div class="empty-state">Tidak ada track ditemukan di album ini.</div>';
+      return;
+    }
+    renderSongList(listEl, tracks, tracks);
+    playBtn.onclick = () => {
+      playSong(tracks[0], tracks);
+      closeActionSheet();
+    };
+  } catch {
+    statusEl.textContent = 'Gagal memuat daftar lagu album.';
+  }
+}
+
+async function loadMoreCategoryItems() {
+  if (state.categoryLoading) return;
+  state.categoryLoading = true;
+  el.categoryLoadMoreBtn.disabled = true;
+  el.categoryLoadMoreBtn.textContent = 'Memuat lebih banyak...';
+
+  try {
+    if (state.activeCategory === 'songs') {
+      const pool = state.activeRegion === 'id'
+        ? DISCOVERY_QUERIES.songs_id
+        : state.activeRegion === 'global'
+          ? DISCOVERY_QUERIES.songs_global
+          : DISCOVERY_QUERIES.all;
+      const q1 = pool[state.categoryCursor % pool.length];
+      const q2 = pool[(state.categoryCursor + 1) % pool.length];
+      state.categoryCursor += 2;
+      const [a, b] = await Promise.allSettled([
+        searchItunes(q1, 'song', 20, state.activeRegion === 'global' ? 'US' : 'ID'),
+        searchItunes(q2, 'song', 20, state.activeRegion === 'global' ? 'US' : 'ID')
+      ]);
+      const incoming = [];
+      if (a.status === 'fulfilled') incoming.push(...a.value.map(mapItunesSong));
+      if (b.status === 'fulfilled') incoming.push(...b.value.map(mapItunesSong));
+      incoming.forEach(registerSong);
+      state.categorySongs = dedupeSongs([...state.categorySongs, ...incoming]);
+      renderSongList(el.categorySongList, state.categorySongs, state.categorySongs);
+    } else if (state.activeCategory === 'albums') {
+      const pool = state.activeRegion === 'id'
+        ? DISCOVERY_QUERIES.albums_id
+        : state.activeRegion === 'global'
+          ? DISCOVERY_QUERIES.albums_global
+          : [...DISCOVERY_QUERIES.albums_id.slice(0, 6), ...DISCOVERY_QUERIES.albums_global.slice(0, 6)];
+      const q1 = pool[state.categoryCursor % pool.length];
+      const q2 = pool[(state.categoryCursor + 1) % pool.length];
+      state.categoryCursor += 2;
+      el.categoryStatus.textContent = 'Memuat album populer...';
+      el.categoryStatus.classList.toggle('hidden', state.categoryAlbums.length > 0);
+      const [a, b] = await Promise.allSettled([
+        searchItunes(q1, 'album', 10, state.activeRegion === 'global' ? 'US' : 'ID'),
+        searchItunes(q2, 'album', 10, state.activeRegion === 'global' ? 'US' : 'ID')
+      ]);
+      const incoming = [];
+      if (a.status === 'fulfilled') incoming.push(...a.value);
+      if (b.status === 'fulfilled') incoming.push(...b.value);
+      const seen = new Set(state.categoryAlbums.map((x) => x.collectionId));
+      incoming.forEach((alb) => {
+        if (alb.collectionId && !seen.has(alb.collectionId)) {
+          seen.add(alb.collectionId);
+          state.categoryAlbums.push(alb);
+        }
+      });
+      el.categoryStatus.classList.add('hidden');
+      el.categoryContentGrid.innerHTML = state.categoryAlbums.map((item, idx) => {
+        const title = item.collectionName || 'Album';
+        const sub = item.artistName || '';
+        const img = (item.artworkUrl100 || './assets/top-hits.jpg').replace('100x100bb', '400x400bb');
+        return `
+          <div class="grid-card" data-alb-idx="${idx}">
+            <img src="${escapeHtml(img)}" alt="${escapeHtml(title)}" loading="lazy" onerror="this.src='./assets/top-hits.jpg'" />
+            <div class="grid-card-title">${escapeHtml(title)}</div>
+            <div class="grid-card-sub">${escapeHtml(sub)}</div>
+          </div>
+        `;
+      }).join('');
+      el.categoryContentGrid.querySelectorAll('.grid-card').forEach((card) => {
+        const album = state.categoryAlbums[Number(card.dataset.albIdx)];
+        card.addEventListener('click', () => openAlbumSheet(album));
+      });
+    }
+  } catch {
+    showToast('Gagal memuat data tambahan.');
+  } finally {
+    state.categoryLoading = false;
+    el.categoryLoadMoreBtn.disabled = false;
+    el.categoryLoadMoreBtn.textContent = 'Muat Lebih Banyak';
   }
 }
 
@@ -1391,8 +1817,8 @@ async function runHomeSearch(query) {
   el.homeSearchResults.innerHTML = '';
 
   try {
-    const raw = await searchItunes(q, 'song', 15);
-    const songs = raw.map(mapItunesSong);
+    const raw = await searchItunes(q, 'song', 20);
+    const songs = dedupeSongs(raw.map(mapItunesSong));
     songs.forEach(registerSong);
     saveRecentSearch(q);
     el.homeSearchStatus.classList.add('hidden');
@@ -1416,8 +1842,8 @@ async function runSearchView(query) {
   el.searchViewResults.innerHTML = '';
 
   try {
-    const raw = await searchItunes(q, 'song', 25);
-    const songs = raw.map(mapItunesSong);
+    const raw = await searchItunes(q, 'song', 30);
+    const songs = dedupeSongs(raw.map(mapItunesSong));
     songs.forEach(registerSong);
     el.searchViewStatus.classList.add('hidden');
     if (!songs.length) {
@@ -1492,7 +1918,7 @@ function openPlaylistSheet(title, subtitle, songs) {
   openActionSheet(`
     <h3 class="sheet-title">${escapeHtml(title)} <span class="muted">(${escapeHtml(subtitle)})</span></h3>
     <button class="pill-action-btn" style="width:100%;margin-bottom:12px" id="sheetPlayAllBtn">▶ Putar Semua</button>
-    <div class="song-list" id="sheetSongList" style="max-height:46vh;overflow-y:auto"></div>
+    <div class="song-list" id="sheetSongList" style="max-height:48vh;overflow-y:auto"></div>
   `);
   document.getElementById('sheetPlayAllBtn').onclick = () => {
     if (songs.length) playSong(songs[0], songs);
@@ -1556,16 +1982,19 @@ function openAddToPlaylistSheet(song) {
 // Event Wiring
 // =========================================================================
 function bindEvents() {
-  // Header
-  el.brandHomeBtn.addEventListener('click', () => switchTab('home'));
+  el.brandHomeBtn.addEventListener('click', () => {
+    switchTab('home');
+    handleCategoryChange('all');
+  });
   el.headerProfileBtn.addEventListener('click', () => switchTab('profile'));
   el.notifBtn.addEventListener('click', () => {
     el.notifDot.classList.add('hidden');
     openActionSheet(`
-      <h3 class="sheet-title">Notifikasi ADIKREASI PLAY</h3>
-      <div class="sheet-item">🔐 Baru! Fitur Masuk/Keluar akun tersedia di menu Profile.</div>
-      <div class="sheet-item">📱 Baru! Putar lagu offline dari HP lewat Library → Musik Lokal.</div>
-      <div class="sheet-item">🎧 Top Picks siap diputar full lewat YouTube Embed.</div>
+      <h3 class="sheet-title">Baru di ADIKREASI PLAY v1.2.0</h3>
+      <div class="sheet-item">✨ Animasi Neon Shimmer pada logo PLAY.</div>
+      <div class="sheet-item">🔥 10 Top Picks &amp; Playlist isi 25–30+ lagu.</div>
+      <div class="sheet-item">♾ Infinite scroll di tab All, Songs, Artists &amp; Albums.</div>
+      <div class="sheet-item">▶ 24 lagu hits resmi YouTube + cache permanen + Smart Paste.</div>
     `);
   });
 
@@ -1578,7 +2007,7 @@ function bindEvents() {
       el.homeSearchResultsWrap.classList.add('hidden');
       return;
     }
-    homeDebounce = setTimeout(() => runHomeSearch(val), 500);
+    homeDebounce = setTimeout(() => runHomeSearch(val), 480);
   });
   el.homeSearchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -1592,12 +2021,13 @@ function bindEvents() {
   });
   el.filterBtn.addEventListener('click', () => {
     openActionSheet(`
-      <h3 class="sheet-title">Filter Pencarian &amp; Sumber</h3>
-      <button class="sheet-item" data-f="songs">🎵 Fokus Lagu (Songs)</button>
-      <button class="sheet-item" data-f="artists">🎤 Jelajahi Artis</button>
-      <button class="sheet-item" data-f="albums">💿 Jelajahi Album</button>
-      <button class="sheet-item" data-f="podcasts">🎙 Jelajahi Podcast</button>
-      <button class="sheet-item" data-f="local">📱 Buka Musik Lokal (HP)</button>
+      <h3 class="sheet-title">Jelajahi Musik</h3>
+      <button class="sheet-item" data-f="songs">🎵 Semua Lagu (Songs)</button>
+      <button class="sheet-item" data-f="playlists">🔥 Playlists Tematik</button>
+      <button class="sheet-item" data-f="artists">🎤 Artis Indonesia &amp; Global</button>
+      <button class="sheet-item" data-f="albums">💿 Album Indonesia &amp; Global</button>
+      <button class="sheet-item" data-f="podcasts">🎙 Podcast</button>
+      <button class="sheet-item" data-f="local">📱 Musik Lokal (Offline HP)</button>
     `);
     el.actionSheetContent.querySelectorAll('[data-f]').forEach((b) => {
       b.onclick = () => {
@@ -1612,17 +2042,22 @@ function bindEvents() {
     });
   });
 
-  // Categories
+  // Categories & region filter
   el.categoryStrip.querySelectorAll('.chip').forEach((chip) => {
     chip.addEventListener('click', () => handleCategoryChange(chip.dataset.category));
   });
+  el.regionFilterBar.querySelectorAll('.region-pill').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      state.activeRegion = pill.dataset.region;
+      el.regionFilterBar.querySelectorAll('.region-pill').forEach((b) => b.classList.toggle('active', b === pill));
+      handleCategoryChange(state.activeCategory, false);
+    });
+  });
+  el.categoryLoadMoreBtn.addEventListener('click', loadMoreCategoryItems);
+  el.discoverLoadMoreBtn.addEventListener('click', loadMoreDiscoverSongs);
   el.resetCategoryBtn.addEventListener('click', () => handleCategoryChange('all'));
   el.seeAllPicksBtn.addEventListener('click', () => handleCategoryChange('playlists'));
-  el.seeAllSongsBtn.addEventListener('click', () => {
-    switchTab('search');
-    el.searchViewInput.value = 'Indonesia Hits';
-    runSearchView('Indonesia Hits');
-  });
+  el.seeAllSongsBtn.addEventListener('click', () => handleCategoryChange('songs'));
 
   // Search view
   el.searchViewGoBtn.addEventListener('click', () => runSearchView(el.searchViewInput.value));
@@ -1828,8 +2263,7 @@ function bindEvents() {
     }
   });
 
-  el.attachYtBtn.addEventListener('click', () => {
-    const raw = el.ytLinkInput.value;
+  function attachYoutubeRaw(raw) {
     const vid = extractYoutubeId(raw);
     if (!vid) {
       showToast('Link atau ID YouTube tidak valid.');
@@ -1837,11 +2271,34 @@ function bindEvents() {
     }
     const song = state.currentSong;
     state.ytMap[song.id] = vid;
+    const norm = normalizeKey(song.title, song.artist);
+    const existing = Array.isArray(state.ytCache[norm]) ? state.ytCache[norm] : [];
+    state.ytCache[norm] = [vid, ...existing.filter((x) => x !== vid)];
+    saveJson(GLOBAL_KEYS.ytCache, state.ytCache);
     saveCurrentUserData();
     song.youtubeId = vid;
+    state.ytCandidates = state.ytCache[norm];
+    state.ytCandidateIdx = 0;
     el.ytLinkInput.value = '';
-    showToast('Video YouTube tertaut & diputar full!');
+    showToast('Video YouTube tertaut & disimpan ke cache!');
     startYouTubePlayback(vid);
+  }
+
+  el.attachYtBtn.addEventListener('click', () => attachYoutubeRaw(el.ytLinkInput.value));
+
+  el.smartPasteYtBtn.addEventListener('click', async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text) {
+        showToast('Clipboard kosong.');
+        return;
+      }
+      el.ytLinkInput.value = text.trim();
+      attachYoutubeRaw(text);
+    } catch {
+      el.ytLinkInput.focus();
+      showToast('Tempel manual di kotak link lalu tekan Putar.');
+    }
   });
 
   // Seek bar
@@ -1872,7 +2329,6 @@ function bindEvents() {
     }
   });
 
-  // Action sheet close
   el.actionSheetBackdrop.addEventListener('click', closeActionSheet);
 }
 
@@ -1888,6 +2344,12 @@ function init() {
   updateTrackMetaUI();
   updateProfileUI();
   bindEvents();
+  setupInfiniteScroll();
+  // Seed the endless discovery section right away with the 19 extra verified YouTube songs!
+  state.discoverSongs = [...DEFAULT_SONGS.slice(5)];
+  state.discoverSongs.forEach(registerSong);
+  renderSongList(el.discoverSongList, state.discoverSongs, state.discoverSongs);
+  el.discoverCountLabel.textContent = `${state.discoverSongs.length}+ lagu siap putar`;
 }
 
 init();
