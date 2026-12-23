@@ -1,6 +1,6 @@
 {
   "name": "adikreasi-play",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "ADIKREASI PLAY — Modern Dark Purple-Pink Music Player (iTunes Search API + YouTube Full Embed + Capacitor Android)",
   "private": true,
   "type": "module",

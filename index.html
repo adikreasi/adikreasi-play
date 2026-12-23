@@ -182,6 +182,11 @@
           </button>
         </div>
 
+        <div class="search-source-switch" id="searchSourceSwitch" role="tablist">
+          <button class="mode-pill active" data-src="itunes">Katalog iTunes</button>
+          <button class="mode-pill" data-src="youtube">YouTube Full</button>
+        </div>
+
         <div class="quick-tags" id="quickSearchTags">
           <button class="tag-pill" data-q="Rizky Febian">Rizky Febian</button>
           <button class="tag-pill" data-q="Tiara Andini">Tiara Andini</button>
@@ -286,7 +291,8 @@
           <label class="field-label" for="ytApiKeyInput">YouTube Data API v3 Key (Opsional)</label>
           <div class="settings-input-row">
             <input type="password" id="ytApiKeyInput" placeholder="AIzaSy..." autocomplete="off" />
-            <button class="pill-action-btn" id="saveYtKeyBtn">Simpan</button>
+            <button class="pill-action-btn" id="saveYtKeyBtn" type="button">Simpan</button>
+            <button class="ghost-btn" id="testYtKeyBtn" type="button">Tes</button>
           </div>
           <p class="settings-hint" id="ytKeyStatus">Belum diisi — mode manual link / pencarian YouTube + audio preview aktif.</p>
         </div>
@@ -306,7 +312,7 @@
           </div>
           <div class="settings-row">
             <span>Versi Aplikasi</span>
-            <span class="muted">v1.2.0 · Infinite &amp; YouTube Hybrid</span>
+            <span class="muted">v1.2.1 · In-App YouTube Full</span>
           </div>
           <button class="danger-outline-btn" id="clearLocalDataBtn">Reset Data Akun Ini (Liked &amp; Riwayat)</button>
         </div>
@@ -456,7 +462,7 @@
             <p class="yt-ph-title" id="ytPhTitle">Video YouTube belum tertaut untuk lagu ini</p>
             <p class="yt-ph-sub">Putar audio preview di mode Artwork, cari otomatis lewat API key, atau tempel tautan YouTube di bawah.</p>
             <div class="yt-ph-actions">
-              <button class="pill-action-btn" id="openYoutubeSearchBtn">Cari di YouTube</button>
+              <button class="pill-action-btn" id="openYoutubeSearchBtn">Cari di Dalam App</button>
               <button class="ghost-btn" id="switchToPreviewBtn">Putar Preview</button>
             </div>
           </div>

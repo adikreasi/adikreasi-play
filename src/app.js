@@ -273,8 +273,9 @@ const state = {
   localSongs: initialData.localSongs,
   // Global preferences & shared YouTube ID cache
   ytCache: loadJson(GLOBAL_KEYS.ytCache, {}),
-  ytApiKey: localStorage.getItem(GLOBAL_KEYS.ytApiKey) || '',
-  playbackPref: localStorage.getItem(GLOBAL_KEYS.playbackPref) || 'youtube'
+  ytApiKey: (localStorage.getItem(GLOBAL_KEYS.ytApiKey) || '').replace(/\s+/g, ''),
+  playbackPref: localStorage.getItem(GLOBAL_KEYS.playbackPref) || 'youtube',
+  searchSource: 'itunes'
 };
 
 function getAccountId() {
@@ -401,6 +402,7 @@ const el = {
   // Search View
   searchViewInput: document.getElementById('searchViewInput'),
   searchViewGoBtn: document.getElementById('searchViewGoBtn'),
+  searchSourceSwitch: document.getElementById('searchSourceSwitch'),
   quickSearchTags: document.getElementById('quickSearchTags'),
   searchViewStatus: document.getElementById('searchViewStatus'),
   recentSearchesWrap: document.getElementById('recentSearchesWrap'),
@@ -432,6 +434,7 @@ const el = {
   statPlayed: document.getElementById('statPlayed'),
   ytApiKeyInput: document.getElementById('ytApiKeyInput'),
   saveYtKeyBtn: document.getElementById('saveYtKeyBtn'),
+  testYtKeyBtn: document.getElementById('testYtKeyBtn'),
   ytKeyStatus: document.getElementById('ytKeyStatus'),
   playbackPrefSelect: document.getElementById('playbackPrefSelect'),
   clearLocalDataBtn: document.getElementById('clearLocalDataBtn'),
@@ -756,17 +759,29 @@ function mapItunesSong(item) {
 // =========================================================================
 // YouTube Hybrid Resolver + Permanent Cache (Option D)
 // =========================================================================
+async function searchYoutubeVideos(query, maxResults = 15) {
+  const key = (state.ytApiKey || '').replace(/\s+/g, '');
+  if (!key) {
+    throw new Error('NO_KEY');
+  }
+  const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=${maxResults}&q=${encodeURIComponent(query)}&key=${encodeURIComponent(key)}`;
+  const res = await fetch(url);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const reason = data?.error?.message || `HTTP ${res.status}`;
+    throw new Error(reason);
+  }
+  return (data?.items || []).filter((item) => item?.id?.videoId);
+}
+
 async function lookupYoutubeCandidates(song) {
   const existing = getYoutubeCandidates(song);
   if (existing.length) return existing;
   if (!state.ytApiKey || song.source === 'local') return [];
   try {
     const q = `${song.title} ${song.artist} official audio`;
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=5&videoEmbeddable=true&q=${encodeURIComponent(q)}&key=${encodeURIComponent(state.ytApiKey)}`;
-    const res = await fetch(url);
-    if (!res.ok) return [];
-    const data = await res.json();
-    const ids = (data?.items || []).map((i) => i?.id?.videoId).filter(Boolean);
+    const items = await searchYoutubeVideos(q, 5);
+    const ids = items.map((i) => i.id.videoId).filter(Boolean);
     if (ids.length) {
       const norm = normalizeKey(song.title, song.artist);
       state.ytCache[norm] = ids;
@@ -777,9 +792,27 @@ async function lookupYoutubeCandidates(song) {
       updateProfileUI();
     }
     return ids;
-  } catch {
+  } catch (err) {
+    showToast(`YouTube API: ${err?.message || 'gagal mencari video'}`);
     return [];
   }
+}
+
+function mapYoutubeVideoItem(item) {
+  const sn = item.snippet || {};
+  const thumb = sn.thumbnails?.high?.url || sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url || './assets/song-midnight.jpg';
+  return {
+    id: `yt-${item.id.videoId}`,
+    title: sn.title || 'YouTube Video',
+    artist: sn.channelTitle || 'YouTube',
+    album: 'YouTube Full',
+    artwork: thumb,
+    youtubeId: item.id.videoId,
+    altYoutubeIds: [],
+    durationMs: 0,
+    previewUrl: '',
+    source: 'youtube'
+  };
 }
 
 // =========================================================================
@@ -806,19 +839,30 @@ function loadYouTubeApi() {
 function initYouTubePlayer() {
   if (state.ytPlayer || !document.getElementById('ytPlayerMount')) return;
   const startId = state.pendingYtId || getEffectiveYtId(state.currentSong) || 'dX3k_QDnzHE';
+  const origin = window.location.origin && window.location.origin.startsWith('http')
+    ? window.location.origin
+    : 'https://localhost';
   state.ytPlayer = new window.YT.Player('ytPlayerMount', {
     videoId: startId,
-    host: 'https://www.youtube-nocookie.com',
+    host: 'https://www.youtube.com',
     playerVars: {
-      autoplay: 0,
+      autoplay: 1,
       controls: 1,
       modestbranding: 1,
       rel: 0,
-      playsinline: 1
+      playsinline: 1,
+      origin
     },
     events: {
-      onReady: () => {
+      onReady: (ev) => {
         state.ytReady = true;
+        try {
+          const iframe = ev?.target?.getIframe?.();
+          if (iframe) {
+            iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+          }
+        } catch {}
         if (state.pendingYtId) {
           const target = state.pendingYtId;
           state.pendingYtId = null;
@@ -977,6 +1021,9 @@ function startYouTubePlayback(ytId) {
   pauseAudio();
   state.activeEngine = 'youtube';
   state.isPlaying = true;
+  // Open sheet first so YouTube iframe mounts inside a visible container on Android WebView
+  el.nowPlayingModal.classList.remove('hidden');
+  renderQueue();
   setPlayerMode('youtube');
   el.ytPlaceholder.classList.add('hidden');
   el.npSourceBadge.textContent = 'YouTube Full';
@@ -1837,9 +1884,34 @@ async function runSearchView(query) {
   if (!q) return;
   saveRecentSearch(q);
   renderRecentSearches();
+  el.searchViewResults.innerHTML = '';
+
+  if (state.searchSource === 'youtube') {
+    if (!state.ytApiKey) {
+      el.searchViewStatus.textContent = 'Isi YouTube Data API v3 Key di tab Profile terlebih dahulu untuk pencarian YouTube langsung.';
+      el.searchViewStatus.classList.remove('hidden');
+      return;
+    }
+    el.searchViewStatus.textContent = `Mencari "${q}" langsung di YouTube Full...`;
+    el.searchViewStatus.classList.remove('hidden');
+    try {
+      const items = await searchYoutubeVideos(q, 20);
+      const songs = items.map(mapYoutubeVideoItem);
+      songs.forEach(registerSong);
+      el.searchViewStatus.classList.add('hidden');
+      if (!songs.length) {
+        el.searchViewResults.innerHTML = '<div class="empty-state">Tidak ada video YouTube yang bisa diputar untuk kata kunci tersebut.</div>';
+        return;
+      }
+      renderSongList(el.searchViewResults, songs, songs);
+    } catch (err) {
+      el.searchViewStatus.textContent = `YouTube API error: ${err?.message || 'gagal memuat'}`;
+    }
+    return;
+  }
+
   el.searchViewStatus.textContent = `Mencari "${q}" di iTunes Search API...`;
   el.searchViewStatus.classList.remove('hidden');
-  el.searchViewResults.innerHTML = '';
 
   try {
     const raw = await searchItunes(q, 'song', 30);
@@ -1847,7 +1919,7 @@ async function runSearchView(query) {
     songs.forEach(registerSong);
     el.searchViewStatus.classList.add('hidden');
     if (!songs.length) {
-      el.searchViewResults.innerHTML = '<div class="empty-state">Tidak ada lagu yang cocok.</div>';
+      el.searchViewResults.innerHTML = '<div class="empty-state">Tidak ada lagu yang cocok di iTunes. Coba ganti ke tab "YouTube Full" di atas!</div>';
       return;
     }
     renderSongList(el.searchViewResults, songs, songs);
@@ -2064,6 +2136,18 @@ function bindEvents() {
   el.searchViewInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') runSearchView(el.searchViewInput.value);
   });
+  el.searchSourceSwitch.querySelectorAll('.mode-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.searchSource = btn.dataset.src;
+      el.searchSourceSwitch.querySelectorAll('.mode-pill').forEach((b) => b.classList.toggle('active', b === btn));
+      el.searchViewInput.placeholder = state.searchSource === 'youtube'
+        ? 'Cari lagu full langsung di YouTube...'
+        : 'Cari lagu, artis, album, podcast...';
+      if (el.searchViewInput.value.trim()) {
+        runSearchView(el.searchViewInput.value);
+      }
+    });
+  });
   el.quickSearchTags.querySelectorAll('.tag-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       el.searchViewInput.value = btn.dataset.q;
@@ -2194,10 +2278,33 @@ function bindEvents() {
 
   // Profile settings
   el.saveYtKeyBtn.addEventListener('click', () => {
-    state.ytApiKey = el.ytApiKeyInput.value.trim();
+    state.ytApiKey = el.ytApiKeyInput.value.replace(/\s+/g, '');
+    el.ytApiKeyInput.value = state.ytApiKey;
     localStorage.setItem(GLOBAL_KEYS.ytApiKey, state.ytApiKey);
     updateProfileUI();
-    showToast(state.ytApiKey ? 'YouTube API Key disimpan!' : 'YouTube API Key dihapus.');
+    showToast(state.ytApiKey ? 'YouTube API Key disimpan! Tekan Tes untuk cek.' : 'YouTube API Key dihapus.');
+  });
+  el.testYtKeyBtn.addEventListener('click', async () => {
+    const key = el.ytApiKeyInput.value.replace(/\s+/g, '');
+    if (!key) {
+      el.ytKeyStatus.textContent = 'Tempel kode API Key (AIzaSy...) terlebih dahulu.';
+      return;
+    }
+    state.ytApiKey = key;
+    localStorage.setItem(GLOBAL_KEYS.ytApiKey, key);
+    el.ytKeyStatus.textContent = 'Menguji koneksi ke YouTube Data API v3...';
+    try {
+      const items = await searchYoutubeVideos('Tulus Hati-Hati di Jalan official audio', 1);
+      if (items.length) {
+        el.ytKeyStatus.textContent = '✅ API Key AKTIF & valid! Lagu full siap diputar di dalam aplikasi.';
+        showToast('API Key valid! Siap putar full.');
+      } else {
+        el.ytKeyStatus.textContent = '⚠️ API merespons, tapi tidak menemukan hasil uji.';
+      }
+    } catch (err) {
+      el.ytKeyStatus.textContent = `❌ Gagal: ${err?.message || 'periksa API Key Anda'}`;
+      showToast('Tes API Key gagal. Lihat pesan di Profile.');
+    }
   });
   el.playbackPrefSelect.addEventListener('change', () => {
     state.playbackPref = el.playbackPrefSelect.value;
@@ -2246,10 +2353,49 @@ function bindEvents() {
   el.npNextBtn.addEventListener('click', () => playNext(true));
   el.npRepeatBtn.addEventListener('click', cycleRepeat);
 
-  el.openYoutubeSearchBtn.addEventListener('click', () => {
+  el.openYoutubeSearchBtn.addEventListener('click', async () => {
     const s = state.currentSong;
     if (!s) return;
-    window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(`${s.title} ${s.artist}`)}`, '_blank', 'noopener');
+    if (state.ytApiKey) {
+      try {
+        showToast('Mencari video di dalam ADIKREASI PLAY...');
+        const items = await searchYoutubeVideos(`${s.title} ${s.artist}`, 8);
+        if (!items.length) {
+          showToast('Tidak ada hasil embeddable ditemukan.');
+          return;
+        }
+        const vids = items.map(mapYoutubeVideoItem);
+        openActionSheet(`
+          <h3 class="sheet-title">Pilih Video Full: ${escapeHtml(s.title)}</h3>
+          <div class="song-list" id="ytPickList" style="max-height:50vh;overflow-y:auto"></div>
+        `);
+        const pickList = document.getElementById('ytPickList');
+        pickList.innerHTML = vids.map((v, i) => `
+          <div class="song-row" data-yt-pick="${i}">
+            <img class="song-thumb" src="${escapeHtml(v.artwork)}" alt="${escapeHtml(v.title)}" />
+            <div class="song-meta">
+              <div class="song-title">${escapeHtml(v.title)}</div>
+              <div class="song-artist">${escapeHtml(v.artist)}</div>
+            </div>
+            <span class="row-yt-dot">YT Full</span>
+          </div>
+        `).join('');
+        pickList.querySelectorAll('[data-yt-pick]').forEach((row) => {
+          row.onclick = () => {
+            const chosen = vids[Number(row.dataset.ytPick)];
+            closeActionSheet();
+            attachYoutubeRaw(chosen.youtubeId);
+          };
+        });
+        return;
+      } catch (err) {
+        showToast(`YouTube API: ${err?.message || 'gagal'}`);
+      }
+    }
+    closeNowPlaying();
+    switchTab('search');
+    el.searchViewInput.value = `${s.title} ${s.artist}`;
+    el.searchSourceSwitch.querySelector('[data-src="youtube"]')?.click();
   });
 
   el.switchToPreviewBtn.addEventListener('click', () => {
